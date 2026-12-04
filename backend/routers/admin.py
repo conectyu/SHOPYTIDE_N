@@ -6,10 +6,11 @@ import secrets
 import uuid
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from lib import gateways as gw
+from lib import notify
 from lib.auth import IN_ENV, ROLES, effective_role, require_admin
 from lib.db import db
 from lib.shop import ORDER_STATUSES, get_settings, now, require
@@ -122,7 +123,7 @@ async def list_orders(q: str = "", status: str = "", payment: str = ""):
 
 
 @router.patch("/orders/{number}")
-async def update_order(number: str, b: OrderUpdateIn):
+async def update_order(number: str, b: OrderUpdateIn, request: Request):
     o = await db.orders.find_one({"order_number": number}, NO_ID)
     require(bool(o), "Order not found", 404)
     upd: dict = {}
@@ -148,7 +149,10 @@ async def update_order(number: str, b: OrderUpdateIn):
         ops["$push"] = {"history": push}
     if ops:
         await db.orders.update_one({"order_number": number}, ops)
-    return await db.orders.find_one({"order_number": number}, NO_ID)
+    fresh = await db.orders.find_one({"order_number": number}, NO_ID)
+    if push:
+        notify.status_update(fresh, b.status, notify.site_url(request))
+    return fresh
 
 
 @router.post("/orders/{number}/refund")

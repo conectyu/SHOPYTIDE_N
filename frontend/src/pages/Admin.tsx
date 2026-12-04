@@ -171,6 +171,7 @@ function OrderAdmin({ o, onDone }: { o: Order; onDone: () => void }) {
       <ul className="divide-y divide-line border-y border-line">{o.items.map((i) => <li key={i.product_id + i.size} className="flex justify-between py-2"><span>{i.name} <span className="text-xs text-[#777]">{i.size} {i.color} ×{i.quantity} · {i.sku}</span></span><span className="font-mono">{inr(i.line_total)}</span></li>)}</ul>
       <p className="font-mono">Total {inr(o.total)} · GST incl. {inr(o.tax_included)}</p>
       {o.return_reason && <p className="text-amber-400">Return reason: {o.return_reason}</p>}
+      {(o.notifications ?? []).length > 0 && <p className="text-xs text-[#A3A3A3]" data-testid="admin-order-emails">Emails: {(o.notifications ?? []).map((n) => `${n.kind} ${n.status}`).join(" · ")}</p>}
       <div className="grid gap-2 sm:grid-cols-2">
         <select value={status} onChange={(e) => setStatus(e.target.value)} className={inp} data-testid="admin-order-status">{ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Status note (shown to customer)" className={inp} />

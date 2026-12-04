@@ -5,7 +5,9 @@ import secrets
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from lib import notify
 
 from lib.auth import current_member
 from lib.db import db
@@ -147,12 +149,13 @@ async def newsletter(body: NewsletterIn):
 
 
 @router.post("/support")
-async def support(body: SupportIn):
+async def support(body: SupportIn, request: Request):
     if body.phone and not valid_phone(body.phone):
         raise HTTPException(400, "Enter a valid 10-digit Indian mobile number.")
     ticket = {"ticket_id": "TKT-" + secrets.token_hex(3).upper(), **body.model_dump(), "status": "Open",
               "created_at": now(), "notes": []}
     await db.tickets.insert_one(dict(ticket))
+    notify.owner_new_ticket(ticket, notify.site_url(request))
     return {"ticket_id": ticket["ticket_id"], "status": "Open"}
 
 

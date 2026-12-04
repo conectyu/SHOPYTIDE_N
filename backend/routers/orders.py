@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, StreamingResponse
 
 from lib import gateways as gw
+from lib import notify
 from lib.auth import current_member, optional_member
 from lib.db import db
 from lib.shop import CANCELLABLE, get_settings, now, price_cart, require, valid_phone, valid_pin
@@ -49,7 +50,7 @@ async def payments_config():
 
 
 @router.post("/orders", response_model=OrderOut)
-async def create_order(body: CheckoutIn, member: Optional[dict] = Depends(optional_member)):
+async def create_order(body: CheckoutIn, request: Request, member: Optional[dict] = Depends(optional_member)):
     existing = await db.orders.find_one({"idempotency_key": body.idempotency_key}, log_fields)
     if existing:
         return existing  # duplicate submit → same order, never a second one
@@ -103,6 +104,7 @@ async def create_order(body: CheckoutIn, member: Optional[dict] = Depends(option
         await db.payments.insert_one({"order_number": order["order_number"], "gateway": "cod", "amount": order["total"],
                                       "status": "cod_pending", "payment_id": "", "transaction_id": "", "refund_status": "",
                                       "created_at": now()})
+        notify.order_confirmed(order, notify.site_url(request))
     return order
 
 
@@ -111,7 +113,7 @@ async def get_order(number: str, key: str = "", member: Optional[dict] = Depends
     return await _get_order(number, key, member)
 
 
-async def _mark_paid(order: dict, gateway: str, payment_id: str, txn_id: str, amount: float, raw: dict):
+async def _mark_paid(order: dict, gateway: str, payment_id: str, txn_id: str, amount: float, raw: dict, request: Optional[Request] = None):
     """Idempotent: only the first verified success moves the order to Confirmed."""
     res = await db.orders.update_one(
         {"order_number": order["order_number"], "payment_status": {"$ne": "paid"}},
@@ -120,6 +122,8 @@ async def _mark_paid(order: dict, gateway: str, payment_id: str, txn_id: str, am
     await db.payments.update_one({"order_number": order["order_number"], "gateway": gateway, "payment_id": payment_id},
                                  {"$set": {"status": "paid", "amount": amount, "transaction_id": txn_id, "raw_status": raw.get("status", ""),
                                            "refund_status": "", "updated_at": now()}, "$setOnInsert": {"created_at": now()}}, upsert=True)
+    if res.modified_count == 1:  # first verified success only
+        notify.order_confirmed({**order, "payment_status": "paid"}, notify.site_url(request))
     return res.modified_count == 1
 
 
@@ -145,7 +149,7 @@ async def start_payment(number: str, body: OrderKey, request: Request, member: O
 
 
 @router.post("/orders/{number}/razorpay/verify")
-async def razorpay_verify(number: str, body: RazorpayVerifyIn, member: Optional[dict] = Depends(optional_member)):
+async def razorpay_verify(number: str, body: RazorpayVerifyIn, request: Request, member: Optional[dict] = Depends(optional_member)):
     o = await _get_order(number, body.key, member)
     require(gw.razorpay_configured(), "Razorpay is not configured.", 503)
     known = {a["gateway_order_id"] for a in o.get("payment_attempts", []) if a["gateway"] == "razorpay"}
@@ -154,7 +158,7 @@ async def razorpay_verify(number: str, body: RazorpayVerifyIn, member: Optional[
     pay = await gw.razorpay_fetch_payment(body.razorpay_payment_id)
     require(pay.get("order_id") == body.razorpay_order_id and int(pay.get("amount", 0)) == round(o["total"] * 100), "Payment amount mismatch.")
     require(pay.get("status") in ("captured", "authorized"), "Payment is not complete yet.")
-    await _mark_paid(o, "razorpay", body.razorpay_payment_id, body.razorpay_payment_id, o["total"], pay)
+    await _mark_paid(o, "razorpay", body.razorpay_payment_id, body.razorpay_payment_id, o["total"], pay, request)
     return {"ok": True, "status": "Confirmed"}
 
 

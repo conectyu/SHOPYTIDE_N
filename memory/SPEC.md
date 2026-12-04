@@ -21,3 +21,10 @@ Webhook: POST /api/payments/razorpay/webhook. Paytm callback: POST /api/payments
 ## Key flows
 Browse/search/filter (/shop, /men… /category/:slug, /search?q=) → PDP (size/colour/qty, pincode check) → bag (localStorage, synced to user when signed in) → /cart coupon → /checkout 5 steps → order → /order-confirmation?order=&key= → /track-order (order no + email/phone).
 Customer: cancel until Packed (restocks), return request when Delivered, invoice PDF. Admin: /admin dashboard, products CRUD/bulk, categories, orders status/tracking/supplier/refund, customers+tickets, payments, refunds, coupons, suppliers, shipments, CSV reports, content & settings editors.
+
+## Emails (Emergent managed email, live)
+backend/emailer.py + email_guard.py + lib/notify.py. Order confirmation sent on COD order creation and on first verified online payment;
+status emails on admin change to Shipped / Out for Delivery / Delivered (includes courier + tracking ID). Fire-and-forget, idempotent keys,
+result logged in order.notifications (shown in admin order detail). From name "ShopyTide", reply-to shopytide2025@gmail.com.
+Owner alerts: new order (COD on create / online on first verified payment) and new support ticket emailed to ADMIN_EMAIL (lib/notify.py owner_new_order / owner_new_ticket).
+Bag reminder: frontend BagReminder in Shell.tsx — if bag has items and last visit (localStorage st_last_seen) > 30 min ago, shows dismissible bottom banner (hidden on /cart, /checkout, /admin; dismiss per session).

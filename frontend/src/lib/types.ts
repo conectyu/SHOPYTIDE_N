@@ -55,6 +55,7 @@ export interface Order {
   created_at: string;
   // admin-only extras
   phone?: string; user_id?: string | null; supplier?: Record<string, string>;
+  notifications?: { kind: string; status: string; at: string }[];
 }
 
 export interface TrackResult {

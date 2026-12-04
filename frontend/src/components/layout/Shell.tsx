@@ -352,6 +352,46 @@ function Footer() {
   );
 }
 
+const AWAY_MS = 30 * 60 * 1000; // a "return visit" = back after 30+ minutes
+
+/** Gentle reminder for returning shoppers whose bag still has items (stored in this browser). */
+function BagReminder() {
+  const { bag, bagCount, setCartOpen } = useShop();
+  const loc = useLocation();
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const last = Number(localStorage.getItem("st_last_seen") || 0);
+    const dismissed = sessionStorage.getItem("st_bag_reminder_closed") === "1";
+    if (bag.length && last && Date.now() - last > AWAY_MS && !dismissed) setShow(true);
+    const stamp = () => localStorage.setItem("st_last_seen", String(Date.now()));
+    stamp();
+    const t = setInterval(stamp, 60_000);
+    window.addEventListener("beforeunload", stamp);
+    return () => { clearInterval(t); window.removeEventListener("beforeunload", stamp); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const close = () => { setShow(false); sessionStorage.setItem("st_bag_reminder_closed", "1"); };
+  const hidden = !show || !bag.length || ["/cart", "/checkout"].includes(loc.pathname) || loc.pathname.startsWith("/admin");
+  return (
+    <AnimatePresence>
+      {!hidden && (
+        <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ duration: 0.35 }}
+          className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-center gap-3 border border-gold/40 bg-[#141414]/95 p-3 shadow-2xl backdrop-blur sm:bottom-6" data-testid="bag-reminder">
+          <div className="flex -space-x-3">
+            {bag.slice(0, 3).map((b) => <img key={b.product_id + b.size + b.color} src={b.image} alt="" className="size-11 border-2 border-[#141414] object-cover" />)}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-white" data-testid="bag-reminder-text">Welcome back! {bagCount} {bagCount === 1 ? "item is" : "items are"} still waiting in your bag.</p>
+            <p className="truncate text-xs text-[#A3A3A3]">{bag[0].name}{bag.length > 1 ? ` + ${bag.length - 1} more` : ""}</p>
+          </div>
+          <button type="button" onClick={() => { close(); setCartOpen(true); }} className="shrink-0 bg-gold px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#111] hover:bg-gold-soft" data-testid="bag-reminder-view">View bag</button>
+          <button type="button" aria-label="Dismiss" onClick={close} className="shrink-0 p-1 text-[#777] hover:text-white" data-testid="bag-reminder-dismiss"><X className="size-4" /></button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function WhatsAppButton() {
   const { data } = useSite();
   const n = (data?.whatsapp_number ?? "").replace(/\D/g, "");
@@ -379,6 +419,7 @@ export default function Layout() {
       <CartDrawer />
       <QuickView />
       <WhatsAppButton />
+      <BagReminder />
       <Toaster position="bottom-right" richColors />
     </div>
   );
