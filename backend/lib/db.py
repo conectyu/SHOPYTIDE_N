@@ -19,6 +19,24 @@ logger = logging.getLogger(__name__)
 # One entry per collection: every field a route filters, sorts, or dedupes on. Applied by ensure_indexes() at startup.
 INDEXES: dict[str, list[IndexModel]] = {
     "status_checks": [IndexModel([("timestamp", DESCENDING)], name="timestamp_desc")],
+    "products": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+                 IndexModel([("slug", ASCENDING)], name="slug", unique=True),
+                 IndexModel([("category", ASCENDING), ("popularity", DESCENDING)], name="cat_pop"),
+                 IndexModel([("created_at", DESCENDING)], name="created")],
+    "categories": [IndexModel([("slug", ASCENDING)], name="slug", unique=True)],
+    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True)],
+    "orders": [IndexModel([("order_number", ASCENDING)], name="order_number", unique=True),
+               IndexModel([("idempotency_key", ASCENDING)], name="idem", unique=True),
+               IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
+               IndexModel([("payment_attempts.gateway_order_id", ASCENDING)], name="gw_order")],
+    "payments": [IndexModel([("order_number", ASCENDING)], name="order_number"),
+                 IndexModel([("created_at", DESCENDING)], name="created")],
+    "coupons": [IndexModel([("code", ASCENDING)], name="code", unique=True)],
+    "reviews": [IndexModel([("product_id", ASCENDING), ("user_id", ASCENDING)], name="prod_user", unique=True)],
+    "newsletter": [IndexModel([("email", ASCENDING)], name="email", unique=True)],
+    "tickets": [IndexModel([("ticket_id", ASCENDING)], name="ticket_id", unique=True)],
+    "webhook_events": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "suppliers": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
 }
 
 

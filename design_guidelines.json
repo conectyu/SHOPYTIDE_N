@@ -1,0 +1,168 @@
+{
+  "theme": "hybrid_editorial_luxury",
+  "archetype": "Archetype 5: Modern Luxury & Editorial High-End D2C",
+  "locale": {
+    "currency": "INR",
+    "currency_symbol": "₹",
+    "number_format": "en-IN",
+    "pincode_format": "6-digit Indian PIN code validation (e.g. 110001, 400001, 560001)",
+    "payment_gateways": ["Razorpay", "Paytm UPI", "NetBanking / Cards", "Cash on Delivery (COD)"],
+    "tax_standard": "GST included / 18% GST breakdown on checkout"
+  },
+  "fonts": {
+    "heading": "Playfair Display Variable, serif",
+    "sans": "Plus Jakarta Sans Variable, sans-serif",
+    "mono": "JetBrains Mono Variable, monospace",
+    "imports": [
+      "@import \"@fontsource-variable/playfair-display\";",
+      "@import \"@fontsource-variable/plus-jakarta-sans\";",
+      "@import \"@fontsource-variable/jetbrains-mono\";"
+    ],
+    "rules": {
+      "headings": "font-serif tracking-tight font-medium sm:font-semibold",
+      "brand_wordmark": "font-serif tracking-[0.25em] uppercase font-bold text-champagne",
+      "navigation_and_ui": "font-sans tracking-wide text-xs sm:text-sm uppercase font-medium",
+      "product_titles": "font-sans font-medium text-sm sm:text-base leading-snug",
+      "prices_and_metrics": "font-mono font-semibold tracking-tight",
+      "labels_and_badges": "font-sans uppercase text-[10px] sm:text-xs tracking-[0.15em] font-bold"
+    }
+  },
+  "typography": {
+    "scale_px": {
+      "display": 60,
+      "h1": 48,
+      "h2": 36,
+      "h3": 24,
+      "body": 16,
+      "caption": 14
+    }
+  },
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#0D0D0D",
+        "on_bg": "#F5F5F5",
+        "on_bg_muted": "#A3A3A3",
+        "roles": {
+          "border": "#262626",
+          "accent_gold": "#D4AF37",
+          "accent_gold_hover": "#E5C158",
+          "link": "#D4AF37",
+          "error": "#EF4444",
+          "success": "#10B981"
+        }
+      },
+      {
+        "name": "header_sticky",
+        "kind": "glass",
+        "contrast_against": "#0D0D0D",
+        "guarantee": "backdrop-blur-xl bg-black/90 border-b border-[#262626]",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#A3A3A3",
+        "roles": {
+          "logo_gold": "#D4AF37",
+          "badge_bg": "#D4AF37",
+          "badge_text": "#111111",
+          "announcement_bg": "#171717"
+        }
+      },
+      {
+        "name": "panel",
+        "kind": "solid",
+        "bg": "#171717",
+        "on_bg": "#F5F5F5",
+        "on_bg_muted": "#A3A3A3",
+        "roles": {
+          "border": "#262626",
+          "card_hover_border": "#D4AF37"
+        }
+      },
+      {
+        "name": "card_elevated",
+        "kind": "solid",
+        "bg": "#1F1F1F",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#9CA3AF",
+        "roles": {
+          "border": "#333333",
+          "price_original": "#6B7280"
+        }
+      },
+      {
+        "name": "hero",
+        "kind": "image",
+        "contrast_against": "#0A0A0A",
+        "guarantee": "scrim: linear-gradient(to right, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.5) 50%, rgba(0,0,0,0.8) 100%)",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#E5E5E5",
+        "roles": {
+          "headline_gold": "#D4AF37",
+          "cta_bg": "#D4AF37",
+          "cta_text": "#111111"
+        }
+      },
+      {
+        "name": "inverse",
+        "kind": "solid",
+        "bg": "#F8F6F0",
+        "on_bg": "#111111",
+        "on_bg_muted": "#4B5563",
+        "roles": {
+          "border": "#E5E7EB",
+          "accent_gold": "#B8860B"
+        }
+      }
+    ],
+    "accent": "#D4AF37",
+    "on_accent": "#111111"
+  },
+  "entry_surfaces": {
+    "/": "split editorial hero with dark luxury overlay — left brand statement + gold CTAs, right featured seasonal drop tiles",
+    "/shop": "full-width luxury catalog with left sticky faceted filter drawer and 3-4 column responsive product grid",
+    "/product/:id": "split editorial PDP — sticky high-res zoomable gallery left, specs + pin-check + gold CTA drawer right",
+    "/cart": "slide-over drawer & dedicated cart view with coupon engine, GST breakdown, and gold express checkout",
+    "/checkout": "structured 3-step checkout stepper with clean dark cards for Address, Shipping, and Razorpay/Paytm/COD",
+    "/admin": "high-density obsidian analytics dashboard with KPI bento cards, Recharts revenue graph, and searchable data tables",
+    "/account": "member luxury portal with order history tracking timeline, addresses, and wishlist manager",
+    "/track-order": "minimalist tracking card with visual step progress nodes and live delivery estimate"
+  },
+  "layout_and_grids": {
+    "announcement_bar": "h-9 bg-[#111111] border-b border-[#222222] text-[11px] uppercase tracking-widest text-[#D4AF37] flex items-center justify-center px-4",
+    "header_nav": "sticky top-0 z-50 bg-[#0D0D0D]/95 backdrop-blur-md border-b border-[#222222] px-4 lg:px-8 py-3.5",
+    "mega_menu": "absolute top-full left-0 w-full bg-[#141414] border-b border-[#262626] shadow-2xl p-8 grid grid-cols-5 gap-6",
+    "bento_categories": "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 p-4 lg:p-8",
+    "product_grid": "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6",
+    "admin_grid": "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-6",
+    "footer": "bg-[#080808] border-t border-[#1F1F1F] text-[#999999] py-16 px-6 lg:px-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10"
+  },
+  "component_styling_rules": {
+    "buttons": {
+      "primary_gold": "bg-[#D4AF37] hover:bg-[#E5C158] text-[#111111] font-semibold text-xs sm:text-sm uppercase tracking-wider px-6 py-3 transition-colors duration-200 shadow-sm",
+      "outline_light": "border border-[#444444] hover:border-[#D4AF37] text-[#FFFFFF] hover:text-[#D4AF37] bg-transparent text-xs sm:text-sm uppercase tracking-wider px-6 py-3 transition-colors duration-200",
+      "ghost_icon": "p-2 text-[#CCCCCC] hover:text-[#D4AF37] transition-colors relative"
+    },
+    "product_cards": {
+      "container": "group relative bg-[#171717] border border-[#262626] hover:border-[#D4AF37]/60 transition-all duration-300 flex flex-col overflow-hidden",
+      "image_wrapper": "relative aspect-[3/4] overflow-hidden bg-[#1E1E1E]",
+      "hover_actions": "absolute inset-x-2 bottom-2 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200",
+      "badge": "absolute top-2.5 left-2.5 bg-[#D4AF37] text-[#111111] text-[10px] font-bold uppercase tracking-widest px-2 py-0.5"
+    },
+    "data_testid_convention": "All actionable elements (buttons, links, inputs, tabs, search, filters) must have descriptive data-testid matching kebab-case role"
+  },
+  "motion_and_interactions": {
+    "engine": "motion/react",
+    "page_transitions": "initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}",
+    "hover_lift": "whileHover={{ y: -3 }} transition={{ duration: 0.2 }}",
+    "respect_reduced_motion": "Wrap custom animations with prefers-reduced-motion safe defaults"
+  },
+  "instructions_to_main_agent": [
+    "Retain the luxury Indian fashion & lifestyle identity with Deep Black (#0D0D0D / #111111), Crisp White text, and Champagne Gold (#D4AF37) accents.",
+    "Logo text mark must display 'SHOPYTIDE' with tracking-[0.25em] in Playfair Display serif gold text.",
+    "Format all currency values in INR with ₹ symbol and Indian numbering format (e.g., ₹2,499). Include pincode serviceability check with instant validation.",
+    "Implement comprehensive catalog (~90 items across Men, Women, Accessories, Jewellery, Footwear, Essentials, Gadgets) with INR (₹) pricing, GST calculations, sizes, colors, and stock.",
+    "Keep Header, Announcement Bar, Filters, Mega-menu, Cart Drawer, Quick View Modal, Multi-step Checkout, and Admin Dashboard fully functional with instant client-side fallback data.",
+    "Always apply required data-testid attributes to all interactive and data elements for testing automation."
+  ]
+}

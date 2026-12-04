@@ -1,0 +1,23 @@
+# ShopyTide — living spec
+Premium Indian fashion & lifestyle e-commerce + dropshipping store. FastAPI + MongoDB backend, Vite React TS frontend (dark black/gold theme).
+
+## Auth & roles
+Emergent-managed Clerk (email+password, Google). Roles in db.users (`admin`/`customer`), first admin from ADMIN_EMAIL (verified email).
+Frontend sends `Authorization: Bearer <Clerk token>` (lib/api.ts setTokenGetter). Admin routes /api/admin/* require admin. Guest checkout allowed.
+
+## Data (Mongo collections)
+products (96 demo items, is_demo=true, string uuid id, slug, category/subcategory, price/mrp/discount_pct, sizes, colors[{name,hex}], stock, gst_rate, flags featured/new_arrival/best_seller/trending, supplier_id/supplier_sku/supplier_price),
+categories (12: men, women, accessories, jewellery, footwear, watches, bags, beauty, home-living, gadgets, travel, lifestyle),
+users, orders (order_number, access_key for guest access, idempotency_key unique, items snapshot, totals, status history, tracking, supplier, refund, payment_attempts),
+payments, coupons (TIDE10 10% min ₹1499 max ₹500; WELCOME200 ₹200 off min ₹1999; FREESHIP), suppliers (1 demo), reviews (only by customers with a Delivered order), tickets, newsletter, webhook_events, settings (single doc id=site: announcements, hero, offer(ends_at countdown), shipping, cod, payments toggles, business placeholders, faqs, policies overrides, social, whatsapp, tracking IDs).
+
+## Pricing (server-side only, lib/shop.py price_cart)
+Prices GST-inclusive (per-product gst_rate, tax shown as "includes GST"). Shipping ₹79, free ≥ ₹999 after discount; express ₹149. COD fee ₹49, COD max ₹5000, blocked pincodes configurable.
+
+## Payments
+COD fully working. Razorpay (orders API + signature verify + payment fetch + webhook HMAC + refunds) and Paytm (initiateTransaction + checksum + callback + v3 status + refund) implemented in lib/gateways.py but NOT CONFIGURED (env vars missing) → options disabled at checkout, backend returns 400/503. Env: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, PAYTM_MID, PAYTM_MERCHANT_KEY, PAYTM_WEBSITE, PAYTM_CALLBACK_URL, PAYTM_ENVIRONMENT.
+Webhook: POST /api/payments/razorpay/webhook. Paytm callback: POST /api/payments/paytm/callback.
+
+## Key flows
+Browse/search/filter (/shop, /men… /category/:slug, /search?q=) → PDP (size/colour/qty, pincode check) → bag (localStorage, synced to user when signed in) → /cart coupon → /checkout 5 steps → order → /order-confirmation?order=&key= → /track-order (order no + email/phone).
+Customer: cancel until Packed (restocks), return request when Delivered, invoice PDF. Admin: /admin dashboard, products CRUD/bulk, categories, orders status/tracking/supplier/refund, customers+tickets, payments, refunds, coupons, suppliers, shipments, CSV reports, content & settings editors.
