@@ -1,5 +1,5 @@
 """Dev helper: ensure Clerk test users exist, write session tokens to /app/tests/test-results/tokens.json and sign-in tickets."""
-import json, os, sys, urllib.parse, urllib.request, asyncio
+import json, os, sys, urllib.parse, urllib.request
 sys.path.insert(0, "/app/backend")
 from dotenv import load_dotenv; load_dotenv("/app/backend/.env")
 SK = os.environ["CLERK_SECRET_KEY"]
@@ -18,8 +18,8 @@ for role in ("admin", "customer"):
 os.makedirs("/app/tests/test-results", exist_ok=True)
 json.dump(out, open("/app/tests/test-results/tokens.json", "w"))
 from lib.db import db
-async def m():
+def m():
     for role, v in out.items():
-        await db.users.update_one({"user_id": v["id"]}, {"$set": {"role": role, "env": "preview", "email": v["email"], "status": "active"},
+        db.users.update_one({"user_id": v["id"]}, {"$set": {"role": role, "env": "preview", "email": v["email"], "status": "active"},
                                   "$setOnInsert": {"name": role.title() + " Tester", "phone": "", "addresses": [], "cart": [], "wishlist": []}}, upsert=True)
-asyncio.run(m()); print("ok")
+m(); print("ok")

@@ -1,11 +1,11 @@
-"""Google Sheets–backed document store with a small Mongo-like async API.
+"""Google Sheets–backed document store with a small Mongo-like API (thread-safe, synchronous).
 
 Each collection is one tab of the ShopyTide spreadsheet; row 1 holds the column names.
 All tabs are read with one batchGet and cached in memory (refreshed every CACHE_TTL
 seconds so edits made directly in the sheet show up); every write is written straight
 back to its row before the call returns. No database is involved.
 """
-import asyncio
+import threading
 import json
 import logging
 import os
@@ -257,8 +257,8 @@ class Cursor:
         self._limit = n
         return self
 
-    async def _run(self):
-        docs = [d for d in await self.coll._docs() if match(d, self.q)]
+    def _run(self):
+        docs = [d for d in self.coll._docs() if match(d, self.q)]
         for key, direction in reversed(self._sort):
             docs.sort(key=lambda d: (_get_path(d, key) is None, _sortable(_get_path(d, key))), reverse=direction < 0)
         docs = docs[self._skip:]
@@ -266,13 +266,13 @@ class Cursor:
             docs = docs[: self._limit]
         return [project(d, self.proj) for d in docs]
 
-    async def to_list(self, length=None):
-        out = await self._run()
+    def to_list(self, length=None):
+        out = self._run()
         return out[:length] if length else out
 
-    def __aiter__(self):
-        async def gen():
-            for d in await self._run():
+    def __iter__(self):
+        def gen():
+            for d in self._run():
                 yield d
         return gen()
 
@@ -289,8 +289,8 @@ class _Agg:
     def __init__(self, coll, pipeline):
         self.coll, self.pipeline = coll, pipeline
 
-    async def to_list(self, length=None):
-        docs = await self.coll.find({}).to_list()
+    def to_list(self, length=None):
+        docs = self.coll.find({}).to_list()
         for stage in self.pipeline:
             if "$match" in stage:
                 docs = [d for d in docs if match(d, stage["$match"])]
@@ -319,22 +319,22 @@ class Collection:
     def __init__(self, store: "SheetStore", name: str):
         self.store, self.name = store, name
 
-    async def _docs(self):
-        await self.store.refresh()
+    def _docs(self):
+        self.store.refresh()
         return self.store.data.get(self.name, [])
 
     def find(self, q=None, proj=None):
         return Cursor(self, q or {}, proj)
 
-    async def find_one(self, q=None, proj=None, sort=None):
+    def find_one(self, q=None, proj=None, sort=None):
         c = self.find(q, proj)
         if sort:
             c.sort(sort)
-        r = await c.limit(1).to_list(1)
+        r = c.limit(1).to_list(1)
         return r[0] if r else None
 
-    async def count_documents(self, q=None):
-        return sum(1 for d in await self._docs() if match(d, q or {}))
+    def count_documents(self, q=None):
+        return sum(1 for d in self._docs() if match(d, q or {}))
 
     def aggregate(self, pipeline):
         return _Agg(self, pipeline)
@@ -347,23 +347,23 @@ class Collection:
             if any(o is not ignore and o.get(f) == v for o in self.store.data.get(self.name, [])):
                 raise DuplicateKeyError(f"{self.name}.{f} duplicate {v!r}")
 
-    async def insert_one(self, doc: dict):
-        async with self.store.lock:
-            await self.store.refresh(locked=True)
+    def insert_one(self, doc: dict):
+        with self.store.lock:
+            self.store.refresh(locked=True)
             new = {k: deepcopy(v) for k, v in doc.items() if k != "_id"}
             self._check_unique(new)
-            await self.store.write_new(self.name, new)
+            self.store.write_new(self.name, new)
         return _Result(inserted_id=new.get("id") or str(uuid.uuid4()))
 
-    async def update_one(self, q, upd, upsert=False):
-        return await self._update(q, upd, upsert, many=False)
+    def update_one(self, q, upd, upsert=False):
+        return self._update(q, upd, upsert, many=False)
 
-    async def update_many(self, q, upd):
-        return await self._update(q, upd, False, many=True)
+    def update_many(self, q, upd):
+        return self._update(q, upd, False, many=True)
 
-    async def _update(self, q, upd, upsert, many):
-        async with self.store.lock:
-            await self.store.refresh(locked=True)
+    def _update(self, q, upd, upsert, many):
+        with self.store.lock:
+            self.store.refresh(locked=True)
             docs = [d for d in self.store.data.get(self.name, []) if match(d, q)]
             if not many:
                 docs = docs[:1]
@@ -371,7 +371,7 @@ class Collection:
                 new = {k: deepcopy(v) for k, v in q.items() if not k.startswith("$") and not isinstance(v, dict)}
                 apply_update(new, upd, inserting=True)
                 self._check_unique(new)
-                await self.store.write_new(self.name, new)
+                self.store.write_new(self.name, new)
                 return _Result(0, 0, upserted_id=new.get("id") or "upserted")
             changed = []
             for d in docs:
@@ -384,20 +384,20 @@ class Collection:
                     d.update(trial)
                     changed.append(d)
             if changed:
-                await self.store.write_rows(self.name, changed)
+                self.store.write_rows(self.name, changed)
             return _Result(len(docs), len(changed))
 
-    async def delete_one(self, q):
-        async with self.store.lock:
-            await self.store.refresh(locked=True)
+    def delete_one(self, q):
+        with self.store.lock:
+            self.store.refresh(locked=True)
             for d in self.store.data.get(self.name, []):
                 if match(d, q):
-                    await self.store.clear_row(self.name, d)
+                    self.store.clear_row(self.name, d)
                     self.store.data[self.name].remove(d)
                     return _Result(deleted=1)
         return _Result(deleted=0)
 
-    async def create_indexes(self, *_a, **_k):  # no-op: uniqueness is enforced in insert/update
+    def create_indexes(self, *_a, **_k):  # no-op: uniqueness is enforced in insert/update
         return []
 
 
@@ -407,8 +407,8 @@ class SheetStore:
         self.next_row: dict[str, int] = {}
         self.cols: dict[str, list[str]] = {}
         self.loaded_at = 0.0
-        self.lock = asyncio.Lock()
-        self._refresh_lock = asyncio.Lock()
+        self.lock = threading.RLock()
+        self._refresh_lock = self.lock  # one re-entrant lock: loads and writes never interleave
         self._token: tuple[str, float] = ("", 0.0)
 
     # ----- config / auth -----
@@ -419,12 +419,12 @@ class SheetStore:
             raise RuntimeError("SHEETS_SPREADSHEET_ID is not set")
         return sid
 
-    async def _bearer(self, fresh=False) -> str:
+    def _bearer(self, fresh=False) -> str:
         tok, exp = self._token
         if tok and not fresh and time.time() < exp - 60:
             return tok
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(CONNECTORS_BASE.rstrip("/") + "/connectors/v2/access-token",
+        with httpx.Client(timeout=15) as c:
+            r = c.post(CONNECTORS_BASE.rstrip("/") + "/connectors/v2/access-token",
                              headers={"Authorization": f"Bearer {os.environ['EMERGENT_LLM_KEY']}"},
                              json={"connection_id": os.environ["GOOGLE_SHEETS_CONNECTION_ID"]})
         body = r.json()
@@ -437,13 +437,13 @@ class SheetStore:
         self._token = (body["access_token"], exp)
         return body["access_token"]
 
-    async def api(self, method: str, path: str, **kw) -> dict:
+    def api(self, method: str, path: str, **kw) -> dict:
         for fresh in (False, True):
-            tok = await self._bearer(fresh)
-            async with httpx.AsyncClient(timeout=30) as c:
-                r = await c.request(method, f"{SHEETS}/{self.sheet_id}{path}", headers={"Authorization": f"Bearer {tok}"}, **kw)
+            tok = self._bearer(fresh)
+            with httpx.Client(timeout=30) as c:
+                r = c.request(method, f"{SHEETS}/{self.sheet_id}{path}", headers={"Authorization": f"Bearer {tok}"}, **kw)
             if r.status_code == 429:
-                await asyncio.sleep(2)
+                time.sleep(2)
                 continue
             if r.status_code != 401:
                 break
@@ -453,21 +453,21 @@ class SheetStore:
         return r.json() if r.content else {}
 
     # ----- load -----
-    async def refresh(self, locked=False, force=False):
+    def refresh(self, locked=False, force=False):
         if not force and time.time() - self.loaded_at < CACHE_TTL:
             return
-        async with self._refresh_lock:
+        with self._refresh_lock:
             if not force and time.time() - self.loaded_at < CACHE_TTL:
                 return
             if locked:
-                await self._load()
+                self._load()
             else:
-                async with self.lock:
-                    await self._load()
+                with self.lock:
+                    self._load()
 
-    async def _load(self):
+    def _load(self):
         ranges = "&".join("ranges=" + quote(f"'{TAB_NAMES[c]}'!A1:AZ5000") for c in SCHEMA)
-        res = await self.api("GET", f"/values:batchGet?{ranges}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING")
+        res = self.api("GET", f"/values:batchGet?{ranges}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING")
         data, nxt, cols = {}, {}, {}
         for coll, vr in zip(SCHEMA, res.get("valueRanges", [])):
             rows = vr.get("values", [])
@@ -508,20 +508,20 @@ class SheetStore:
                 out.append(to_cell(doc.get(h), types.get(h, "s")) if h else "")
         return out
 
-    async def write_rows(self, coll: str, docs: list[dict]):
+    def write_rows(self, coll: str, docs: list[dict]):
         tab = TAB_NAMES[coll]
         body = {"valueInputOption": "RAW", "data": [{"range": f"'{tab}'!A{d['__row']}", "values": [self._row_values(coll, d)]} for d in docs]}
-        await self.api("POST", "/values:batchUpdate", json=body)
+        self.api("POST", "/values:batchUpdate", json=body)
 
-    async def write_new(self, coll: str, doc: dict):
+    def write_new(self, coll: str, doc: dict):
         doc["__row"] = self.next_row.get(coll, 2)
-        await self.write_rows(coll, [doc])
+        self.write_rows(coll, [doc])
         self.next_row[coll] = doc["__row"] + 1
         self.data.setdefault(coll, []).append(doc)
 
-    async def clear_row(self, coll: str, doc: dict):
+    def clear_row(self, coll: str, doc: dict):
         rng = quote(f"'{TAB_NAMES[coll]}'!A{doc['__row']}:AZ{doc['__row']}")
-        await self.api("POST", f"/values/{rng}:clear")
+        self.api("POST", f"/values/{rng}:clear")
 
 
 class SheetDB:

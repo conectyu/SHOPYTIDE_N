@@ -1,5 +1,5 @@
 # ShopyTide — living spec
-Premium Indian fashion & lifestyle e-commerce + dropshipping store. FastAPI backend (NO database — data in Google Sheets), Vite React TS frontend (dark black/gold theme).
+Premium Indian fashion & lifestyle e-commerce + dropshipping store. Python Flask backend (NO database — data in Google Sheets), Vite React TS frontend (dark black/gold theme).
 
 ## Auth & roles
 Emergent-managed Clerk (email+password, Google). Roles in db.users (`admin`/`customer`), first admin from ADMIN_EMAIL (verified email).
@@ -38,3 +38,9 @@ Customers, Suppliers, Reviews, Settings, Webhook Events. Row 1 = headers; lists 
 unknown fields in "extra". One batchGet loads every tab, cached 30 s (owner's direct sheet edits appear within 30 s); writes go straight to the row.
 Uniqueness (order_number, idempotency_key, slug, code…) enforced in-process. seed.py removed; Mongo no longer used.
 Test tokens helper: python backend/tests/make_test_tokens.py -> /app/tests/test-results/tokens.json (session tokens + sign-in tickets).
+
+## Backend framework: Flask
+server.py builds `flask_app = Flask(...)`; `app = WsgiToAsgi(flask_app)` only so the platform's process manager (uvicorn server:app) can serve it
+(plain WSGI: gunicorn server:flask_app). lib/web.py = small routing layer on Flask: Router(prefix, dependencies) with get/post/put/patch/delete,
+Depends() for auth guards, Pydantic body validation (422 {"detail": [...]}) , typed path/query params, response_model filtering, HTTPException -> {"detail"}.
+All code is synchronous (httpx.Client, threading.RLock in sheetdb, emails sent in background threads). FastAPI/Starlette/motor removed from requirements.

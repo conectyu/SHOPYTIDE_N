@@ -2,7 +2,7 @@ import logging
 import os
 
 import httpx
-from fastapi import HTTPException
+from lib.web import HTTPException
 
 from email_guard import _assert_safe_email
 
@@ -14,7 +14,7 @@ EMAIL_REPLY_TO = "shopytide2025@gmail.com"  # owner's inbox
 BILLING_CODES = ("insufficient_credits", "integration_disabled", "daily_limit_reached")
 
 
-async def send_email(*, to: list[str], subject: str, html: str, idempotency_key: str | None = None) -> str:
+def send_email(*, to: list[str], subject: str, html: str, idempotency_key: str | None = None) -> str:
     """Send one email; `html` comes from a server-side template (G4). Returns the provider id."""
     _assert_safe_email(subject, html)
     key = os.environ.get("EMERGENT_EMAIL_KEY")
@@ -25,8 +25,8 @@ async def send_email(*, to: list[str], subject: str, html: str, idempotency_key:
         payload["contact_email"] = EMAIL_REPLY_TO
     if idempotency_key:
         payload["idempotency_key"] = idempotency_key
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(f"{EMAIL_BASE.rstrip('/')}/api/v1/email/send",
+    with httpx.Client(timeout=30) as client:
+        resp = client.post(f"{EMAIL_BASE.rstrip('/')}/api/v1/email/send",
                                  headers={"X-Email-Key": key}, json=payload)
     if resp.status_code == 202:
         return resp.json().get("id", "")

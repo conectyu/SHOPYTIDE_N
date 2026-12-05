@@ -5,8 +5,7 @@ import json
 import os
 
 import httpx
-from fastapi import HTTPException
-from starlette.concurrency import run_in_threadpool
+from lib.web import HTTPException
 
 RZP_API = "https://api.razorpay.com/v1"
 
@@ -39,24 +38,24 @@ def _map_err(r: httpx.Response, gateway: str):
         raise HTTPException(502, f"{gateway} could not process the request.")
 
 
-async def razorpay_create_order(amount_paise: int, receipt: str, notes: dict) -> dict:
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.post(f"{RZP_API}/orders", auth=_rzp_auth(),
+def razorpay_create_order(amount_paise: int, receipt: str, notes: dict) -> dict:
+    with httpx.Client(timeout=15) as c:
+        r = c.post(f"{RZP_API}/orders", auth=_rzp_auth(),
                          json={"amount": amount_paise, "currency": "INR", "receipt": receipt[:40], "notes": notes})
     _map_err(r, "Razorpay")
     return r.json()
 
 
-async def razorpay_fetch_payment(payment_id: str) -> dict:
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{RZP_API}/payments/{payment_id}", auth=_rzp_auth())
+def razorpay_fetch_payment(payment_id: str) -> dict:
+    with httpx.Client(timeout=15) as c:
+        r = c.get(f"{RZP_API}/payments/{payment_id}", auth=_rzp_auth())
     _map_err(r, "Razorpay")
     return r.json()
 
 
-async def razorpay_refund(payment_id: str, amount_paise: int, idem: str) -> dict:
-    async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(f"{RZP_API}/payments/{payment_id}/refund", auth=_rzp_auth(),
+def razorpay_refund(payment_id: str, amount_paise: int, idem: str) -> dict:
+    with httpx.Client(timeout=20) as c:
+        r = c.post(f"{RZP_API}/payments/{payment_id}/refund", auth=_rzp_auth(),
                          headers={"X-Refund-Idempotency": idem}, json={"amount": amount_paise})
     _map_err(r, "Razorpay")
     return r.json()
@@ -80,9 +79,9 @@ def paytm_host() -> str:
     return "https://securegw.paytm.in" if gateway_mode("paytm") == "live" else "https://securegw-stage.paytm.in"
 
 
-async def _paytm_sign(body: dict) -> str:
+def _paytm_sign(body: dict) -> str:
     from paytmchecksum import PaytmChecksum
-    return await run_in_threadpool(PaytmChecksum.generateSignature, json.dumps(body, separators=(",", ":")),
+    return PaytmChecksum.generateSignature(json.dumps(body, separators=(",", ":")),
                                    os.environ["PAYTM_MERCHANT_KEY"])
 
 
@@ -94,21 +93,21 @@ def paytm_verify(params: dict, checksum: str) -> bool:
         return False
 
 
-async def _paytm_post(path: str, body: dict) -> dict:
-    sig = await _paytm_sign(body)
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.post(paytm_host() + path, json={"body": body, "head": {"signature": sig}})
+def _paytm_post(path: str, body: dict) -> dict:
+    sig = _paytm_sign(body)
+    with httpx.Client(timeout=15) as c:
+        r = c.post(paytm_host() + path, json={"body": body, "head": {"signature": sig}})
     _map_err(r, "Paytm")
     return r.json()
 
 
-async def paytm_initiate(order_id: str, amount: str, callback_url: str, cust_id: str) -> dict:
+def paytm_initiate(order_id: str, amount: str, callback_url: str, cust_id: str) -> dict:
     mid = os.environ["PAYTM_MID"]
     body = {"requestType": "Payment", "mid": mid, "websiteName": os.environ["PAYTM_WEBSITE"], "orderId": order_id,
             "callbackUrl": callback_url, "txnAmount": {"value": amount, "currency": "INR"}, "userInfo": {"custId": cust_id}}
-    sig = await _paytm_sign(body)
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.post(f"{paytm_host()}/theia/api/v1/initiateTransaction?mid={mid}&orderId={order_id}",
+    sig = _paytm_sign(body)
+    with httpx.Client(timeout=15) as c:
+        r = c.post(f"{paytm_host()}/theia/api/v1/initiateTransaction?mid={mid}&orderId={order_id}",
                          json={"body": body, "head": {"signature": sig}})
     _map_err(r, "Paytm")
     token = r.json().get("body", {}).get("txnToken")
@@ -118,12 +117,12 @@ async def paytm_initiate(order_id: str, amount: str, callback_url: str, cust_id:
             "script_url": f"{paytm_host()}/merchantpgpui/checkoutjs/merchants/{mid}.js"}
 
 
-async def paytm_status(order_id: str) -> dict:
-    data = await _paytm_post("/v3/order/status", {"mid": os.environ["PAYTM_MID"], "orderId": order_id})
+def paytm_status(order_id: str) -> dict:
+    data = _paytm_post("/v3/order/status", {"mid": os.environ["PAYTM_MID"], "orderId": order_id})
     return data.get("body", {})
 
 
-async def paytm_refund(order_id: str, txn_id: str, amount: str, ref_id: str) -> dict:
-    data = await _paytm_post("/refund/apply", {"mid": os.environ["PAYTM_MID"], "orderId": order_id, "refId": ref_id,
+def paytm_refund(order_id: str, txn_id: str, amount: str, ref_id: str) -> dict:
+    data = _paytm_post("/refund/apply", {"mid": os.environ["PAYTM_MID"], "orderId": order_id, "refId": ref_id,
                                                "txnId": txn_id, "txnType": "REFUND", "refundAmount": amount})
     return data.get("body", {})

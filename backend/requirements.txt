@@ -1,4 +1,3 @@
-fastapi==0.141.1
 uvicorn==0.52.1
 boto3>=1.34.129
 requests-oauthlib>=2.0.0
@@ -33,3 +32,5 @@ typer>=0.9.0
 emergentintegrations==0.2.2
 paytmchecksum==1.7.0
 pycryptodome==4.7.0
+flask==3.1.0
+asgiref==3.8.1

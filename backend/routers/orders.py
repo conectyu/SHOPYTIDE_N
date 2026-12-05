@@ -6,8 +6,8 @@ import secrets
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse, StreamingResponse
+from lib.web import Router as APIRouter, Depends, HTTPException, Request
+from lib.web import RedirectResponse, StreamingResponse
 
 from lib import gateways as gw
 from lib import notify
@@ -24,13 +24,13 @@ def _hist(status: str, note: str = "") -> dict:
     return {"status": status, "note": note, "at": now()}
 
 
-async def _restock(order: dict):
+def _restock(order: dict):
     for it in order["items"]:
-        await db.products.update_one({"id": it["product_id"]}, {"$inc": {"stock": it["quantity"]}})
+        db.products.update_one({"id": it["product_id"]}, {"$inc": {"stock": it["quantity"]}})
 
 
-async def _get_order(number: str, key: str = "", member: Optional[dict] = None) -> dict:
-    o = await db.orders.find_one({"order_number": number}, log_fields)
+def _get_order(number: str, key: str = "", member: Optional[dict] = None) -> dict:
+    o = db.orders.find_one({"order_number": number}, log_fields)
     if not o:
         raise HTTPException(404, "Order not found")
     allowed = (key and secrets.compare_digest(key, o["access_key"])) or \
@@ -41,8 +41,8 @@ async def _get_order(number: str, key: str = "", member: Optional[dict] = None) 
 
 
 @router.get("/payments/config")
-async def payments_config():
-    s = await get_settings()
+def payments_config():
+    s = get_settings()
     p = s["payments"]
     return {"razorpay": {"enabled": p["razorpay_enabled"], "configured": gw.razorpay_configured(), "mode": gw.gateway_mode("razorpay")},
             "paytm": {"enabled": p["paytm_enabled"], "configured": gw.paytm_configured(), "mode": gw.gateway_mode("paytm")},
@@ -50,22 +50,22 @@ async def payments_config():
 
 
 @router.post("/orders", response_model=OrderOut)
-async def create_order(body: CheckoutIn, request: Request, member: Optional[dict] = Depends(optional_member)):
-    existing = await db.orders.find_one({"idempotency_key": body.idempotency_key}, log_fields)
+def create_order(body: CheckoutIn, request: Request, member: Optional[dict] = Depends(optional_member)):
+    existing = db.orders.find_one({"idempotency_key": body.idempotency_key}, log_fields)
     if existing:
         return existing  # duplicate submit → same order, never a second one
     a = body.address
     require(valid_pin(a.pincode), "Enter a valid 6-digit PIN code.")
     require(valid_phone(a.phone), "Enter a valid 10-digit Indian mobile number.")
     require(body.payment_method in ("cod", "razorpay", "paytm"), "Choose a payment method.")
-    cfg = await payments_config()
+    cfg = payments_config()
     if body.payment_method == "razorpay":
         require(cfg["razorpay"]["enabled"] and cfg["razorpay"]["configured"], "Razorpay is not configured yet. Please choose another method.")
     if body.payment_method == "paytm":
         require(cfg["paytm"]["enabled"] and cfg["paytm"]["configured"], "Paytm is not configured yet. Please choose another method.")
-    s = await get_settings()
+    s = get_settings()
     require(a.pincode not in s["shipping"].get("blocked_pincodes", []), "We do not deliver to this PIN code yet.")
-    q = await price_cart([i.model_dump() for i in body.items], body.coupon_code, a.pincode, body.payment_method, body.shipping_method)
+    q = price_cart([i.model_dump() for i in body.items], body.coupon_code, a.pincode, body.payment_method, body.shipping_method)
     require(not q["errors"], " ".join(q["errors"]))
     require(bool(q["lines"]), "Your bag is empty.")
     if body.payment_method == "cod":
@@ -73,10 +73,10 @@ async def create_order(body: CheckoutIn, request: Request, member: Optional[dict
     # reserve stock atomically; roll back on any shortfall
     reserved = []
     for ln in q["lines"]:
-        r = await db.products.update_one({"id": ln["product_id"], "stock": {"$gte": ln["quantity"]}}, {"$inc": {"stock": -ln["quantity"], "popularity": ln["quantity"]}})
+        r = db.products.update_one({"id": ln["product_id"], "stock": {"$gte": ln["quantity"]}}, {"$inc": {"stock": -ln["quantity"], "popularity": ln["quantity"]}})
         if r.modified_count == 0:
             for rid, qty in reserved:
-                await db.products.update_one({"id": rid}, {"$inc": {"stock": qty, "popularity": -qty}})
+                db.products.update_one({"id": rid}, {"$inc": {"stock": qty, "popularity": -qty}})
             raise HTTPException(409, f"{ln['name']} just went out of stock.")
         reserved.append((ln["product_id"], ln["quantity"]))
     sh = s["shipping"]
@@ -95,13 +95,13 @@ async def create_order(body: CheckoutIn, request: Request, member: Optional[dict
         "tracking": {}, "supplier": {}, "estimated_delivery": (now() + timedelta(days=days)).strftime("%d %b %Y"),
         "refund": {}, "return_reason": "", "created_at": now(),
     }
-    await db.orders.insert_one(dict(order))
+    db.orders.insert_one(dict(order))
     if q["coupon_code"]:
-        await db.coupons.update_one({"code": q["coupon_code"]}, {"$inc": {"used_count": 1}})
+        db.coupons.update_one({"code": q["coupon_code"]}, {"$inc": {"used_count": 1}})
     if member:
-        await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"cart": []}})
+        db.users.update_one({"user_id": member["user_id"]}, {"$set": {"cart": []}})
     if cod:
-        await db.payments.insert_one({"order_number": order["order_number"], "gateway": "cod", "amount": order["total"],
+        db.payments.insert_one({"order_number": order["order_number"], "gateway": "cod", "amount": order["total"],
                                       "status": "cod_pending", "payment_id": "", "transaction_id": "", "refund_status": "",
                                       "created_at": now()})
         notify.order_confirmed(order, notify.site_url(request))
@@ -109,17 +109,17 @@ async def create_order(body: CheckoutIn, request: Request, member: Optional[dict
 
 
 @router.get("/orders/{number}", response_model=OrderOut)
-async def get_order(number: str, key: str = "", member: Optional[dict] = Depends(optional_member)):
-    return await _get_order(number, key, member)
+def get_order(number: str, key: str = "", member: Optional[dict] = Depends(optional_member)):
+    return _get_order(number, key, member)
 
 
-async def _mark_paid(order: dict, gateway: str, payment_id: str, txn_id: str, amount: float, raw: dict, request: Optional[Request] = None):
+def _mark_paid(order: dict, gateway: str, payment_id: str, txn_id: str, amount: float, raw: dict, request: Optional[Request] = None):
     """Idempotent: only the first verified success moves the order to Confirmed."""
-    res = await db.orders.update_one(
+    res = db.orders.update_one(
         {"order_number": order["order_number"], "payment_status": {"$ne": "paid"}},
         {"$set": {"payment_status": "paid", "status": "Confirmed", "payment_ref": {"gateway": gateway, "payment_id": payment_id, "transaction_id": txn_id}},
          "$push": {"history": _hist("Confirmed", f"Payment verified via {gateway}")}})
-    await db.payments.update_one({"order_number": order["order_number"], "gateway": gateway, "payment_id": payment_id},
+    db.payments.update_one({"order_number": order["order_number"], "gateway": gateway, "payment_id": payment_id},
                                  {"$set": {"status": "paid", "amount": amount, "transaction_id": txn_id, "raw_status": raw.get("status", ""),
                                            "refund_status": "", "updated_at": now()}, "$setOnInsert": {"created_at": now()}}, upsert=True)
     if res.modified_count == 1:  # first verified success only
@@ -128,105 +128,105 @@ async def _mark_paid(order: dict, gateway: str, payment_id: str, txn_id: str, am
 
 
 @router.post("/orders/{number}/pay")
-async def start_payment(number: str, body: OrderKey, request: Request, member: Optional[dict] = Depends(optional_member)):
-    o = await _get_order(number, body.key, member)
+def start_payment(number: str, body: OrderKey, request: Request, member: Optional[dict] = Depends(optional_member)):
+    o = _get_order(number, body.key, member)
     require(o["payment_method"] in ("razorpay", "paytm"), "This order does not need online payment.")
     require(o["payment_status"] != "paid", "This order is already paid.", 409)
     require(o["status"] == "Payment Pending", "This order can no longer be paid.", 409)
     attempt = len(o.get("payment_attempts", [])) + 1
     if o["payment_method"] == "razorpay":
         require(gw.razorpay_configured(), "Razorpay is not configured yet.", 503)
-        rz = await gw.razorpay_create_order(round(o["total"] * 100), o["order_number"], {"order_number": o["order_number"]})
-        await db.orders.update_one({"order_number": number}, {"$push": {"payment_attempts": {"gateway": "razorpay", "gateway_order_id": rz["id"], "at": now()}}})
+        rz = gw.razorpay_create_order(round(o["total"] * 100), o["order_number"], {"order_number": o["order_number"]})
+        db.orders.update_one({"order_number": number}, {"$push": {"payment_attempts": {"gateway": "razorpay", "gateway_order_id": rz["id"], "at": now()}}})
         return {"gateway": "razorpay", "key_id": os.environ["RAZORPAY_KEY_ID"], "order_id": rz["id"], "amount": rz["amount"],
                 "currency": "INR", "name": "ShopyTide", "prefill": {"email": o["email"], "contact": o["phone"], "name": o["address"]["full_name"]}}
     require(gw.paytm_configured(), "Paytm is not configured yet.", 503)
     ptm_order = f"{number}-{attempt}"
     cb = os.environ.get("PAYTM_CALLBACK_URL") or f"{os.environ.get('APP_URL', '')}/api/payments/paytm/callback"
-    init = await gw.paytm_initiate(ptm_order, f"{o['total']:.2f}", cb, o.get("user_id") or o["email"])
-    await db.orders.update_one({"order_number": number}, {"$push": {"payment_attempts": {"gateway": "paytm", "gateway_order_id": ptm_order, "at": now()}}})
+    init = gw.paytm_initiate(ptm_order, f"{o['total']:.2f}", cb, o.get("user_id") or o["email"])
+    db.orders.update_one({"order_number": number}, {"$push": {"payment_attempts": {"gateway": "paytm", "gateway_order_id": ptm_order, "at": now()}}})
     return {"gateway": "paytm", "order_id": ptm_order, "amount": f"{o['total']:.2f}", **init}
 
 
 @router.post("/orders/{number}/razorpay/verify")
-async def razorpay_verify(number: str, body: RazorpayVerifyIn, request: Request, member: Optional[dict] = Depends(optional_member)):
-    o = await _get_order(number, body.key, member)
+def razorpay_verify(number: str, body: RazorpayVerifyIn, request: Request, member: Optional[dict] = Depends(optional_member)):
+    o = _get_order(number, body.key, member)
     require(gw.razorpay_configured(), "Razorpay is not configured.", 503)
     known = {a["gateway_order_id"] for a in o.get("payment_attempts", []) if a["gateway"] == "razorpay"}
     require(body.razorpay_order_id in known, "Unknown payment order.")
     require(gw.razorpay_signature_ok(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature), "Payment signature is invalid.")
-    pay = await gw.razorpay_fetch_payment(body.razorpay_payment_id)
+    pay = gw.razorpay_fetch_payment(body.razorpay_payment_id)
     require(pay.get("order_id") == body.razorpay_order_id and int(pay.get("amount", 0)) == round(o["total"] * 100), "Payment amount mismatch.")
     require(pay.get("status") in ("captured", "authorized"), "Payment is not complete yet.")
-    await _mark_paid(o, "razorpay", body.razorpay_payment_id, body.razorpay_payment_id, o["total"], pay, request)
+    _mark_paid(o, "razorpay", body.razorpay_payment_id, body.razorpay_payment_id, o["total"], pay, request)
     return {"ok": True, "status": "Confirmed"}
 
 
 @router.post("/payments/razorpay/webhook")
-async def razorpay_webhook(request: Request):
-    raw = await request.body()
+def razorpay_webhook(request: Request):
+    raw = request.body()
     if not gw.razorpay_webhook_ok(raw, request.headers.get("x-razorpay-signature", "")):
         raise HTTPException(400, "invalid signature")
     event = json.loads(raw)
     eid = request.headers.get("x-razorpay-event-id") or f"{event.get('event')}:{event.get('created_at')}"
-    if (await db.webhook_events.update_one({"id": eid}, {"$setOnInsert": {"id": eid, "at": now()}}, upsert=True)).upserted_id is None:
+    if (db.webhook_events.update_one({"id": eid}, {"$setOnInsert": {"id": eid, "at": now()}}, upsert=True)).upserted_id is None:
         return {"ok": True, "duplicate": True}
     pay = (event.get("payload", {}).get("payment") or {}).get("entity") or {}
-    o = await db.orders.find_one({"payment_attempts.gateway_order_id": pay.get("order_id")}, log_fields) if pay else None
+    o = db.orders.find_one({"payment_attempts.gateway_order_id": pay.get("order_id")}, log_fields) if pay else None
     if o and event.get("event") in ("payment.captured", "order.paid") and int(pay.get("amount", 0)) == round(o["total"] * 100):
-        await _mark_paid(o, "razorpay", pay["id"], pay["id"], o["total"], pay)
+        _mark_paid(o, "razorpay", pay["id"], pay["id"], o["total"], pay)
     elif o and event.get("event") == "payment.failed":
-        await db.payments.insert_one({"order_number": o["order_number"], "gateway": "razorpay", "payment_id": pay.get("id", ""),
+        db.payments.insert_one({"order_number": o["order_number"], "gateway": "razorpay", "payment_id": pay.get("id", ""),
                                       "amount": o["total"], "status": "failed", "reason": pay.get("error_description", ""), "created_at": now()})
     return {"ok": True}
 
 
-async def _paytm_settle(o: dict, ptm_order: str) -> str:
-    st = await gw.paytm_status(ptm_order)
+def _paytm_settle(o: dict, ptm_order: str) -> str:
+    st = gw.paytm_status(ptm_order)
     res = (st.get("resultInfo") or {}).get("resultStatus", "")
     if res == "TXN_SUCCESS" and abs(float(st.get("txnAmount", 0)) - o["total"]) < 0.01:
-        await _mark_paid(o, "paytm", st.get("txnId", ""), st.get("txnId", ""), o["total"], {"status": res})
+        _mark_paid(o, "paytm", st.get("txnId", ""), st.get("txnId", ""), o["total"], {"status": res})
         return "paid"
     if res == "TXN_FAILURE":
-        await db.payments.insert_one({"order_number": o["order_number"], "gateway": "paytm", "payment_id": st.get("txnId", ""),
+        db.payments.insert_one({"order_number": o["order_number"], "gateway": "paytm", "payment_id": st.get("txnId", ""),
                                       "amount": o["total"], "status": "failed", "reason": (st.get("resultInfo") or {}).get("resultMsg", ""), "created_at": now()})
         return "failed"
     return "pending"
 
 
 @router.post("/payments/paytm/callback")
-async def paytm_callback(request: Request):
-    form = dict(await request.form())
+def paytm_callback(request: Request):
+    form = dict(request.form())
     checksum = form.pop("CHECKSUMHASH", "")
     ptm_order = form.get("ORDERID", "")
     number = ptm_order.rsplit("-", 1)[0]
-    o = await db.orders.find_one({"order_number": number}, log_fields)
+    o = db.orders.find_one({"order_number": number}, log_fields)
     if not o or not gw.paytm_configured() or not gw.paytm_verify(form, checksum):
         return RedirectResponse("/order-confirmation?error=payment", status_code=303)
-    result = await _paytm_settle(o, ptm_order)  # callback is not the authority — confirm with status API
+    result = _paytm_settle(o, ptm_order)  # callback is not the authority — confirm with status API
     return RedirectResponse(f"/order-confirmation?order={number}&key={o['access_key']}&payment={result}", status_code=303)
 
 
 @router.post("/orders/{number}/paytm/status")
-async def paytm_check(number: str, body: OrderKey, member: Optional[dict] = Depends(optional_member)):
-    o = await _get_order(number, body.key, member)
+def paytm_check(number: str, body: OrderKey, member: Optional[dict] = Depends(optional_member)):
+    o = _get_order(number, body.key, member)
     require(gw.paytm_configured(), "Paytm is not configured.", 503)
     attempts = [a for a in o.get("payment_attempts", []) if a["gateway"] == "paytm"]
     require(bool(attempts), "No Paytm payment was started.")
-    return {"result": await _paytm_settle(o, attempts[-1]["gateway_order_id"])}
+    return {"result": _paytm_settle(o, attempts[-1]["gateway_order_id"])}
 
 
 @router.post("/orders/{number}/payment-failed")
-async def payment_failed(number: str, body: PaymentFailIn, member: Optional[dict] = Depends(optional_member)):
-    o = await _get_order(number, body.key, member)
-    await db.payments.insert_one({"order_number": o["order_number"], "gateway": body.gateway, "payment_id": "", "amount": o["total"],
+def payment_failed(number: str, body: PaymentFailIn, member: Optional[dict] = Depends(optional_member)):
+    o = _get_order(number, body.key, member)
+    db.payments.insert_one({"order_number": o["order_number"], "gateway": body.gateway, "payment_id": "", "amount": o["total"],
                                   "status": "failed", "reason": body.reason[:200], "created_at": now()})
     return {"ok": True, "retry": o["status"] == "Payment Pending"}
 
 
 @router.post("/track")
-async def track(body: TrackIn):
-    o = await db.orders.find_one({"order_number": body.order_number.strip().upper()}, log_fields)
+def track(body: TrackIn):
+    o = db.orders.find_one({"order_number": body.order_number.strip().upper()}, log_fields)
     c = body.contact.strip().lower()
     if not o or (c != o["email"] and c[-10:] != o["phone"]):
         raise HTTPException(404, "We couldn't find an order with those details.")
@@ -235,41 +235,41 @@ async def track(body: TrackIn):
 
 
 @router.get("/me/orders", response_model=list[OrderOut])
-async def my_orders(member: dict = Depends(current_member)):
-    return await db.orders.find({"user_id": member["user_id"]}, log_fields).sort("created_at", -1).to_list(200)
+def my_orders(member: dict = Depends(current_member)):
+    return db.orders.find({"user_id": member["user_id"]}, log_fields).sort("created_at", -1).to_list(200)
 
 
 @router.post("/orders/{number}/cancel", response_model=OrderOut)
-async def cancel(number: str, body: ReasonIn, key: str = "", member: Optional[dict] = Depends(optional_member)):
-    o = await _get_order(number, key, member)
+def cancel(number: str, body: ReasonIn, key: str = "", member: Optional[dict] = Depends(optional_member)):
+    o = _get_order(number, key, member)
     require(o["status"] in CANCELLABLE, "This order can no longer be cancelled.", 409)
     upd = {"status": "Cancelled"}
     hist = [_hist("Cancelled", body.reason or "Cancelled by customer")]
     if o["payment_status"] == "paid":
         upd.update({"status": "Refund Initiated", "refund": {"status": "pending", "amount": o["total"], "requested_at": now()}})
         hist.append(_hist("Refund Initiated", "Refund will be processed to the original payment method"))
-    res = await db.orders.update_one({"order_number": number, "status": o["status"]}, {"$set": upd, "$push": {"history": {"$each": hist}}})
+    res = db.orders.update_one({"order_number": number, "status": o["status"]}, {"$set": upd, "$push": {"history": {"$each": hist}}})
     if res.modified_count:
-        await _restock(o)
-    return await db.orders.find_one({"order_number": number}, log_fields)
+        _restock(o)
+    return db.orders.find_one({"order_number": number}, log_fields)
 
 
 @router.post("/orders/{number}/return", response_model=OrderOut)
-async def request_return(number: str, body: ReasonIn, member: dict = Depends(current_member)):
-    o = await _get_order(number, "", member)
+def request_return(number: str, body: ReasonIn, member: dict = Depends(current_member)):
+    o = _get_order(number, "", member)
     require(o["status"] == "Delivered", "Returns can be requested only for delivered orders.", 409)
     require(len(body.reason.strip()) >= 5, "Tell us briefly why you are returning this order.")
-    await db.orders.update_one({"order_number": number}, {"$set": {"status": "Return Requested", "return_reason": body.reason},
+    db.orders.update_one({"order_number": number}, {"$set": {"status": "Return Requested", "return_reason": body.reason},
                                                           "$push": {"history": _hist("Return Requested", body.reason)}})
-    return await db.orders.find_one({"order_number": number}, log_fields)
+    return db.orders.find_one({"order_number": number}, log_fields)
 
 
 @router.get("/orders/{number}/invoice")
-async def invoice(number: str, key: str = "", member: Optional[dict] = Depends(optional_member)):
+def invoice(number: str, key: str = "", member: Optional[dict] = Depends(optional_member)):
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
-    o = await _get_order(number, key, member)
-    s = await get_settings()
+    o = _get_order(number, key, member)
+    s = get_settings()
     b = s["business"]
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)

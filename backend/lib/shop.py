@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import HTTPException
+from lib.web import HTTPException
 
 from lib.db import db
 
@@ -50,8 +50,8 @@ DEFAULT_SETTINGS: dict = {
 }
 
 
-async def get_settings() -> dict:
-    doc = await db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
+def get_settings() -> dict:
+    doc = db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
     merged = deepcopy(DEFAULT_SETTINGS)
     for k, v in doc.items():
         if v is None or (v == "" and k in merged):  # empty sheet cell = use default
@@ -85,19 +85,19 @@ def aware(dt):
     return dt
 
 
-async def find_coupon(code: str) -> Optional[dict]:
+def find_coupon(code: str) -> Optional[dict]:
     if not code:
         return None
-    return await db.coupons.find_one({"code": code.strip().upper()}, {"_id": 0})
+    return db.coupons.find_one({"code": code.strip().upper()}, {"_id": 0})
 
 
-async def price_cart(items: list[dict], coupon_code: str = "", pincode: str = "", payment_method: str = "",
+def price_cart(items: list[dict], coupon_code: str = "", pincode: str = "", payment_method: str = "",
                      shipping_method: str = "standard") -> dict:
-    s = await get_settings()
+    s = get_settings()
     lines, errors = [], []
     subtotal, tax_full = 0.0, 0.0
     ids = list({i["product_id"] for i in items})
-    products = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}, "archived": {"$ne": True}}, {"_id": 0})}
+    products = {p["id"]: p for p in db.products.find({"id": {"$in": ids}, "archived": {"$ne": True}}, {"_id": 0})}
     for it in items:
         p = products.get(it["product_id"])
         qty = max(1, min(int(it.get("quantity", 1)), 10))
@@ -121,7 +121,7 @@ async def price_cart(items: list[dict], coupon_code: str = "", pincode: str = ""
                       "stock": p.get("stock", 0)})
     discount, coupon_msg, free_ship, applied = 0.0, "", False, ""
     if coupon_code:
-        c = await find_coupon(coupon_code)
+        c = find_coupon(coupon_code)
         expires = aware(c.get("expires_at")) if c else None
         if not c or not c.get("active", True):
             coupon_msg = "This coupon code is not valid."

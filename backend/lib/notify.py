@@ -1,16 +1,21 @@
 """Transactional order emails (server-side templates only; recipient = the order's own email)."""
-import asyncio
+import threading
 import logging
 import os
 from html import escape
 
-from fastapi import Request
+from lib.web import Request
 
 from emailer import EMAIL_FROM_NAME, send_email
 from lib.db import db
 from lib.shop import now
 
 logger = logging.getLogger(__name__)
+
+
+def _spawn(fn, *args):
+    """Send in a background thread so checkout/admin requests never wait on email."""
+    threading.Thread(target=fn, args=args, daemon=True).start()
 SHIPPING_STATUSES = {"Shipped", "Out for Delivery", "Delivered"}
 
 
@@ -56,13 +61,13 @@ def _button(base: str, label: str) -> str:
             f'text-decoration:none;font-weight:bold;font-size:13px;letter-spacing:1px">{escape(label)}</a></p>')
 
 
-async def _send(order: dict, kind: str, subject: str, html: str, idem: str):
+def _send(order: dict, kind: str, subject: str, html: str, idem: str):
     try:
-        eid = await send_email(to=[order["email"]], subject=subject, html=html, idempotency_key=idem)
-        await db.orders.update_one({"order_number": order["order_number"]}, {"$push": {"notifications": {"kind": kind, "status": "sent", "email_id": eid, "at": now()}}})
+        eid = send_email(to=[order["email"]], subject=subject, html=html, idempotency_key=idem)
+        db.orders.update_one({"order_number": order["order_number"]}, {"$push": {"notifications": {"kind": kind, "status": "sent", "email_id": eid, "at": now()}}})
     except Exception as e:  # never break checkout/admin flows because an email failed
         logger.warning("Order email %s for %s failed: %s", kind, order["order_number"], getattr(e, "detail", e))
-        await db.orders.update_one({"order_number": order["order_number"]}, {"$push": {"notifications": {"kind": kind, "status": "failed", "error": str(getattr(e, "detail", e))[:200], "at": now()}}})
+        db.orders.update_one({"order_number": order["order_number"]}, {"$push": {"notifications": {"kind": kind, "status": "failed", "error": str(getattr(e, "detail", e))[:200], "at": now()}}})
 
 
 def order_confirmed(order: dict, base: str):
@@ -76,8 +81,8 @@ def order_confirmed(order: dict, base: str):
              f'{escape(a["city"])}, {escape(a["state"])} {escape(a["pincode"])}</p>'
              f'{_button(base, "TRACK YOUR ORDER")}<p style="font-size:12px;color:#777777">Use your order number and this email address on the Track My Order page.</p>')
     owner_new_order(order, base)
-    asyncio.create_task(_send(order, "confirmation", f"Your ShopyTide order #{order['order_number']} is confirmed",
-                              _wrap("Order confirmed", inner, base), f"order-confirm-{order['order_number']}"))
+    _spawn(_send, order, "confirmation", f"Your ShopyTide order #{order['order_number']} is confirmed",
+                              _wrap("Order confirmed", inner, base), f"order-confirm-{order['order_number']}")
 
 
 def status_update(order: dict, status: str, base: str):
@@ -92,20 +97,20 @@ def status_update(order: dict, status: str, base: str):
              f'<p style="font-size:14px">Order <strong>#{escape(order["order_number"])}</strong> — status: <strong>{escape(status)}</strong></p>{track}'
              + (f'<p style="font-size:13px;color:#555555">Estimated delivery: {escape(order.get("estimated_delivery", ""))}</p>' if status != "Delivered" else "")
              + _button(base, "VIEW ORDER STATUS"))
-    asyncio.create_task(_send(order, f"status-{status}", f"Your ShopyTide order #{order['order_number']} is {status.lower()}",
-                              _wrap(status, inner, base), f"order-status-{order['order_number']}-{status.replace(' ', '-')}"))
+    _spawn(_send, order, f"status-{status}", f"Your ShopyTide order #{order['order_number']} is {status.lower()}",
+                              _wrap(status, inner, base), f"order-status-{order['order_number']}-{status.replace(' ', '-')}")
 
 
 def _owner_emails() -> list[str]:
     return [e.strip() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()][:5]
 
 
-async def _send_owner(kind: str, ref: str, subject: str, html: str):
+def _send_owner(kind: str, ref: str, subject: str, html: str):
     to = _owner_emails()
     if not to:
         return
     try:
-        await send_email(to=to, subject=subject, html=html, idempotency_key=f"owner-{kind}-{ref}")
+        send_email(to=to, subject=subject, html=html, idempotency_key=f"owner-{kind}-{ref}")
     except Exception as e:
         logger.warning("Owner alert %s %s failed: %s", kind, ref, getattr(e, "detail", e))
 
@@ -117,8 +122,8 @@ def owner_new_order(order: dict, base: str):
              f'({escape(order["payment_status"].replace("_", " "))})<br>Customer: {escape(a["full_name"])} · {escape(order["email"])} · {escape(order.get("phone", ""))}<br>'
              f'Ship to: {escape(a["city"])}, {escape(a["state"])} {escape(a["pincode"])}</p>{_items(order)}'
              f'<p style="margin:24px 0"><a href="{base}/admin/orders" style="background:#111111;color:#D4AF37;padding:12px 22px;text-decoration:none;font-weight:bold;font-size:13px">OPEN ORDERS IN ADMIN</a></p>')
-    asyncio.create_task(_send_owner("order", order["order_number"], f"New order #{order['order_number']} · {_plain_inr(order['total'])}",
-                                    _wrap("New order received", inner, base)))
+    _spawn(_send_owner, "order", order["order_number"], f"New order #{order['order_number']} · {_plain_inr(order['total'])}",
+                                    _wrap("New order received", inner, base))
 
 
 def owner_new_ticket(ticket: dict, base: str):
@@ -128,8 +133,8 @@ def owner_new_ticket(ticket: dict, base: str):
              f'{("<br>Order: " + escape(ticket["order_number"])) if ticket.get("order_number") else ""}</p>'
              f'<p style="font-size:14px;line-height:1.6;background:#f6f6f6;padding:12px;white-space:pre-wrap">{escape(ticket["message"])}</p>'
              f'<p style="margin:24px 0"><a href="{base}/admin/customers" style="background:#111111;color:#D4AF37;padding:12px 22px;text-decoration:none;font-weight:bold;font-size:13px">VIEW TICKETS IN ADMIN</a></p>')
-    asyncio.create_task(_send_owner("ticket", ticket["ticket_id"], f"New support ticket {ticket['ticket_id']} · {ticket['category']}",
-                                    _wrap("New support ticket", inner, base)))
+    _spawn(_send_owner, "ticket", ticket["ticket_id"], f"New support ticket {ticket['ticket_id']} · {ticket['category']}",
+                                    _wrap("New support ticket", inner, base))
 
 
 def _plain_inr(v: float) -> str:
