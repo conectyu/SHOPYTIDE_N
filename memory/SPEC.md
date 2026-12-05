@@ -1,5 +1,5 @@
 # ShopyTide — living spec
-Premium Indian fashion & lifestyle e-commerce + dropshipping store. FastAPI + MongoDB backend, Vite React TS frontend (dark black/gold theme).
+Premium Indian fashion & lifestyle e-commerce + dropshipping store. FastAPI backend (NO database — data in Google Sheets), Vite React TS frontend (dark black/gold theme).
 
 ## Auth & roles
 Emergent-managed Clerk (email+password, Google). Roles in db.users (`admin`/`customer`), first admin from ADMIN_EMAIL (verified email).
@@ -28,3 +28,13 @@ status emails on admin change to Shipped / Out for Delivery / Delivered (include
 result logged in order.notifications (shown in admin order detail). From name "ShopyTide", reply-to shopytide2025@gmail.com.
 Owner alerts: new order (COD on create / online on first verified payment) and new support ticket emailed to ADMIN_EMAIL (lib/notify.py owner_new_order / owner_new_ticket).
 Bag reminder: frontend BagReminder in Shell.tsx — if bag has items and last visit (localStorage st_last_seen) > 30 min ago, shows dismissible bottom banner (hidden on /cart, /checkout, /admin; dismiss per session).
+
+## Storage: Google Sheets (no database)
+All data lives in the owner's spreadsheet "ShopyTide Store" (https://docs.google.com/spreadsheets/d/1qB4Aag7ttul4SuINdeQcd3AfcpGldZ-tMcckFBuh_yE/edit),
+reached via the Emergent Google Sheets connector (GOOGLE_SHEETS_CONNECTION_ID, SHEETS_SPREADSHEET_ID in backend/.env; token via EMERGENT_LLM_KEY).
+lib/sheetdb.py = Mongo-style async API (find/sort/skip/limit, find_one, insert_one, update_one/many with $set/$inc/$push/$setOnInsert, upsert,
+delete_one, count_documents, $match/$group aggregate) over tabs: Products, Categories, Orders, Payments, Coupons, Support Tickets, Newsletter,
+Customers, Suppliers, Reviews, Settings, Webhook Events. Row 1 = headers; lists " | "-separated, colours "Name:#hex | …", nested data JSON,
+unknown fields in "extra". One batchGet loads every tab, cached 30 s (owner's direct sheet edits appear within 30 s); writes go straight to the row.
+Uniqueness (order_number, idempotency_key, slug, code…) enforced in-process. seed.py removed; Mongo no longer used.
+Test tokens helper: python backend/tests/make_test_tokens.py -> /app/tests/test-results/tokens.json (session tokens + sign-in tickets).

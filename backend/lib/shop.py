@@ -54,6 +54,8 @@ async def get_settings() -> dict:
     doc = await db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
     merged = deepcopy(DEFAULT_SETTINGS)
     for k, v in doc.items():
+        if v is None or (v == "" and k in merged):  # empty sheet cell = use default
+            continue
         if isinstance(v, dict) and isinstance(merged.get(k), dict):
             merged[k] = {**merged[k], **v}
         else:
