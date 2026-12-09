@@ -10,8 +10,11 @@ import { fmtDate, inr, PHONE_RE, PIN_RE, STATES, useSeo } from "@/lib/format";
 import { useShop } from "@/lib/store";
 import type { Address, Me, Order, Review } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useAuthEnabled } from "@/components/auth/ClerkAuthProvider";
 
 export function RequireSignIn({ children }: { children: React.ReactNode }) {
+  const authEnabled = useAuthEnabled();
+  if (!authEnabled) return <Navigate to="/sign-in" replace />;
   return (<><Show when="signed-in">{children}</Show><Show when="signed-out"><Navigate to="/sign-in" replace /></Show></>);
 }
 
@@ -19,6 +22,12 @@ const LINKS = [["Overview", "/account"], ["My Profile", "/account/profile"], ["M
 
 export default function AccountLayout() {
   useSeo("My Account", "Manage your ShopyTide account.");
+  const authEnabled = useAuthEnabled();
+  if (!authEnabled) return <Navigate to="/sign-in" replace />;
+  return <AccountLayoutContent />;
+}
+
+function AccountLayoutContent() {
   const { me } = useShop();
   const { signOut, openUserProfile } = useClerk();
   return (

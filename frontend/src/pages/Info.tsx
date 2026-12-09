@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useSite } from "@/components/layout/Shell";
 import { apiGet, apiPost, errMsg } from "@/lib/api";
 import { PHONE_RE, useSeo } from "@/lib/format";
+import { useAuthEnabled } from "@/components/auth/ClerkAuthProvider";
 
 const TITLES: Record<string, string> = { about: "About ShopyTide", "privacy-policy": "Privacy Policy", "terms-and-conditions": "Terms & Conditions", "shipping-policy": "Shipping & Delivery Policy",
   "return-refund-policy": "Return & Refund Policy", "cancellation-policy": "Cancellation Policy", "payment-policy": "Payment Policy", disclaimer: "Disclaimer" };
@@ -126,12 +127,14 @@ export function Contact() {
 }
 
 export function SignInPage() {
+  const authEnabled = useAuthEnabled();
   useSeo("Sign in", "Sign in to your ShopyTide account.");
-  return <div className="flex min-h-[70vh] items-center justify-center px-4 py-12" data-testid="sign-in-page"><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></div>;
+  return <div className="flex min-h-[70vh] items-center justify-center px-4 py-12" data-testid="sign-in-page">{authEnabled ? <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /> : <p className="max-w-md text-center text-[#A3A3A3]">Account sign-in is currently unavailable. You can still browse and place orders as a guest.</p>}</div>;
 }
 export function SignUpPage() {
+  const authEnabled = useAuthEnabled();
   useSeo("Create account", "Create your ShopyTide account.");
-  return <div className="flex min-h-[70vh] items-center justify-center px-4 py-12" data-testid="sign-up-page"><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></div>;
+  return <div className="flex min-h-[70vh] items-center justify-center px-4 py-12" data-testid="sign-up-page">{authEnabled ? <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /> : <p className="max-w-md text-center text-[#A3A3A3]">Account creation is currently unavailable. You can still browse and place orders as a guest.</p>}</div>;
 }
 export function NotFound() {
   useSeo("Page not found", "This page does not exist.");

@@ -157,7 +157,7 @@ def razorpay_verify(number: str, body: RazorpayVerifyIn, request: Request, membe
     require(gw.razorpay_signature_ok(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature), "Payment signature is invalid.")
     pay = gw.razorpay_fetch_payment(body.razorpay_payment_id)
     require(pay.get("order_id") == body.razorpay_order_id and int(pay.get("amount", 0)) == round(o["total"] * 100), "Payment amount mismatch.")
-    require(pay.get("status") in ("captured", "authorized"), "Payment is not complete yet.")
+    require(pay.get("status") == "captured", "Payment is not captured yet.")
     _mark_paid(o, "razorpay", body.razorpay_payment_id, body.razorpay_payment_id, o["total"], pay, request)
     return {"ok": True, "status": "Confirmed"}
 
