@@ -13,6 +13,7 @@ import { apiGet, apiPost, errMsg } from "@/lib/api";
 import { inr } from "@/lib/format";
 import { useShop } from "@/lib/store";
 import type { Category, SiteSettings, Suggest } from "@/lib/types";
+import { useAuthEnabled } from "@/components/auth/ClerkAuthProvider";
 
 export const useSite = () => useQuery({ queryKey: ["site"], queryFn: () => apiGet<SiteSettings>("/site"), staleTime: 60_000 });
 export const useCategories = () => useQuery({ queryKey: ["categories"], queryFn: () => apiGet<Category[]>("/categories"), staleTime: 300_000 });
@@ -212,6 +213,7 @@ function CartDrawer() {
 
 function Header() {
   const { bagCount, wishlist, setCartOpen, setSearchOpen, me } = useShop();
+  const authEnabled = useAuthEnabled();
   const { data: cats = [] } = useCategories();
   const [mega, setMega] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);
@@ -234,13 +236,19 @@ function Header() {
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-0.5 xl:ml-0">
           <button type="button" aria-label="Search" onClick={() => setSearchOpen(true)} className="p-2 text-[#ccc] transition-colors hover:text-gold" data-testid="header-search-button"><Search className="size-5" /></button>
-          <Show when="signed-in">
-            <Link to={me?.role === "admin" ? "/admin" : "/account"} className="hidden p-2 text-[10px] uppercase tracking-widest text-gold sm:block" data-testid="header-account-link">{me?.role === "admin" ? "Admin" : "Account"}</Link>
-            <div className="p-1.5"><UserButton /></div>
-          </Show>
-          <Show when="signed-out">
+          {authEnabled ? (
+            <>
+              <Show when="signed-in">
+                <Link to={me?.role === "admin" ? "/admin" : "/account"} className="hidden p-2 text-[10px] uppercase tracking-widest text-gold sm:block" data-testid="header-account-link">{me?.role === "admin" ? "Admin" : "Account"}</Link>
+                <div className="p-1.5"><UserButton /></div>
+              </Show>
+              <Show when="signed-out">
+                <Link to="/sign-in" aria-label="Account" className="p-2 text-[#ccc] transition-colors hover:text-gold" data-testid="header-signin-link"><User className="size-5" /></Link>
+              </Show>
+            </>
+          ) : (
             <Link to="/sign-in" aria-label="Account" className="p-2 text-[#ccc] transition-colors hover:text-gold" data-testid="header-signin-link"><User className="size-5" /></Link>
-          </Show>
+          )}
           <Link to="/wishlist" aria-label="Wishlist" className="relative p-2 text-[#ccc] transition-colors hover:text-gold" data-testid="header-wishlist-link">
             <Heart className="size-5" />
             {wishlist.length > 0 && <span className="absolute right-0 top-0 grid size-4 place-items-center rounded-full bg-gold text-[9px] font-bold text-[#111]" data-testid="header-wishlist-count">{wishlist.length}</span>}

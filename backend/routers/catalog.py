@@ -5,7 +5,7 @@ import secrets
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from lib.web import Router as APIRouter, Depends, HTTPException, Request
 
 from lib import notify
 
@@ -24,12 +24,12 @@ SORTS = {"newest": [("created_at", -1)], "price_asc": [("price", 1)], "price_des
 
 
 @router.get("/categories", response_model=list[Category])
-async def categories():
-    return await db.categories.find({}, {"_id": 0}).sort("sort", 1).to_list(50)
+def categories():
+    return db.categories.find({}, {"_id": 0}).sort("sort", 1).to_list(50)
 
 
 @router.get("/products", response_model=ProductList)
-async def products(category: str = "", group: str = "", sub: str = "", q: str = "", flag: str = "", brand: str = "",
+def products(category: str = "", group: str = "", sub: str = "", q: str = "", flag: str = "", brand: str = "",
                    size: str = "", color: str = "", min_price: float = 0, max_price: float = 0, in_stock: bool = False,
                    min_discount: int = 0, sort: str = "recommended", page: int = 1, limit: int = 24, ids: str = ""):
     base: dict = {"archived": {"$ne": True}}
@@ -47,7 +47,7 @@ async def products(category: str = "", group: str = "", sub: str = "", q: str = 
         base[flags[flag]] = True
     if flag == "sale":
         base["discount_pct"] = {"$gte": 30}
-    facet_docs = await db.products.find(base, {"_id": 0, "sizes": 1, "colors": 1, "price": 1, "brand": 1, "subcategory": 1}).to_list(2000)
+    facet_docs = db.products.find(base, {"_id": 0, "sizes": 1, "colors": 1, "price": 1, "brand": 1, "subcategory": 1}).to_list(2000)
     query = dict(base)
     if sub:
         query["subcategory"] = {"$in": sub.split(",")}
@@ -64,8 +64,8 @@ async def products(category: str = "", group: str = "", sub: str = "", q: str = 
     if min_discount:
         query["discount_pct"] = {"$gte": min_discount}
     limit = max(1, min(limit, 60))
-    total = await db.products.count_documents(query)
-    docs = await db.products.find(query, {"_id": 0}).sort(SORTS.get(sort, SORTS["recommended"]) + [("id", 1)]) \
+    total = db.products.count_documents(query)
+    docs = db.products.find(query, {"_id": 0}).sort(SORTS.get(sort, SORTS["recommended"]) + [("id", 1)]) \
         .skip((max(page, 1) - 1) * limit).limit(limit).to_list(limit)
     colors: dict[str, str] = {}
     for d in facet_docs:
@@ -82,49 +82,49 @@ async def products(category: str = "", group: str = "", sub: str = "", q: str = 
 
 
 @router.get("/products/{slug}")
-async def product_detail(slug: str):
-    p = await db.products.find_one({"slug": slug, "archived": {"$ne": True}}, {"_id": 0})
+def product_detail(slug: str):
+    p = db.products.find_one({"slug": slug, "archived": {"$ne": True}}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Product not found")
-    similar = await db.products.find({"category": p["category"], "id": {"$ne": p["id"]}, "archived": {"$ne": True}},
+    similar = db.products.find({"category": p["category"], "id": {"$ne": p["id"]}, "archived": {"$ne": True}},
                                      {"_id": 0}).sort("popularity", -1).limit(8).to_list(8)
-    together = await db.products.find({"category": {"$ne": p["category"]}, "best_seller": True, "archived": {"$ne": True}},
+    together = db.products.find({"category": {"$ne": p["category"]}, "best_seller": True, "archived": {"$ne": True}},
                                       {"_id": 0}).limit(3).to_list(3)
-    reviews = await db.reviews.find({"product_id": p["id"], "status": "published"}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    reviews = db.reviews.find({"product_id": p["id"], "status": "published"}, {"_id": 0}).sort("created_at", -1).to_list(50)
     return {"product": Product(**p).model_dump(), "similar": similar, "together": together, "reviews": reviews}
 
 
 @router.get("/search/suggest")
-async def suggest(q: str = ""):
+def suggest(q: str = ""):
     if len(q.strip()) < 2:
         return {"products": [], "categories": []}
     rx = {"$regex": re.escape(q.strip()), "$options": "i"}
-    prods = await db.products.find({"archived": {"$ne": True}, "$or": [{"name": rx}, {"tags": rx}, {"subcategory": rx}]},
+    prods = db.products.find({"archived": {"$ne": True}, "$or": [{"name": rx}, {"tags": rx}, {"subcategory": rx}]},
                                    {"_id": 0, "name": 1, "slug": 1, "price": 1, "images": 1, "category": 1}).limit(6).to_list(6)
-    cats = await db.categories.find({"$or": [{"name": rx}, {"subcategories": rx}]}, {"_id": 0, "name": 1, "slug": 1}).to_list(4)
+    cats = db.categories.find({"$or": [{"name": rx}, {"subcategories": rx}]}, {"_id": 0, "name": 1, "slug": 1}).to_list(4)
     return {"products": [{**p, "image": p["images"][0]} for p in prods], "categories": cats}
 
 
 @router.get("/site")
-async def site():
-    s = await get_settings()
+def site():
+    s = get_settings()
     return {k: v for k, v in s.items() if k not in ("id",)}
 
 
 @router.get("/policies/{slug}")
-async def policy(slug: str):
+def policy(slug: str):
     if slug not in POLICY_SLUGS:
         raise HTTPException(404, "Not found")
-    s = await get_settings()
+    s = get_settings()
     from lib.policies import default_policy
     return {"slug": slug, "content": s["policies"].get(slug) or default_policy(slug, s)}
 
 
 @router.get("/pincode/{pin}")
-async def pincode(pin: str):
+def pincode(pin: str):
     if not valid_pin(pin):
         raise HTTPException(400, "Enter a valid 6-digit Indian PIN code.")
-    s = await get_settings()
+    s = get_settings()
     sh, cod = s["shipping"], s["cod"]
     if pin in sh.get("blocked_pincodes", []):
         return {"serviceable": False, "message": "Sorry, we do not deliver to this PIN code yet."}
@@ -134,34 +134,34 @@ async def pincode(pin: str):
 
 
 @router.post("/cart/quote")
-async def quote(body: QuoteIn):
-    return await price_cart([i.model_dump() for i in body.items], body.coupon_code, body.pincode,
+def quote(body: QuoteIn):
+    return price_cart([i.model_dump() for i in body.items], body.coupon_code, body.pincode,
                             body.payment_method, body.shipping_method)
 
 
 @router.post("/newsletter")
-async def newsletter(body: NewsletterIn):
+def newsletter(body: NewsletterIn):
     if not body.consent:
         raise HTTPException(400, "Please agree to receive emails from ShopyTide.")
     email = body.email.lower()
-    res = await db.newsletter.update_one({"email": email}, {"$setOnInsert": {"email": email, "consent": True, "created_at": now()}}, upsert=True)
+    res = db.newsletter.update_one({"email": email}, {"$setOnInsert": {"email": email, "consent": True, "created_at": now()}}, upsert=True)
     return {"ok": True, "already": res.upserted_id is None}
 
 
 @router.post("/support")
-async def support(body: SupportIn, request: Request):
+def support(body: SupportIn, request: Request):
     if body.phone and not valid_phone(body.phone):
         raise HTTPException(400, "Enter a valid 10-digit Indian mobile number.")
     ticket = {"ticket_id": "TKT-" + secrets.token_hex(3).upper(), **body.model_dump(), "status": "Open",
               "created_at": now(), "notes": []}
-    await db.tickets.insert_one(dict(ticket))
+    db.tickets.insert_one(dict(ticket))
     notify.owner_new_ticket(ticket, notify.site_url(request))
     return {"ticket_id": ticket["ticket_id"], "status": "Open"}
 
 
 @router.get("/support/{ticket_id}")
-async def support_status(ticket_id: str, email: str):
-    t = await db.tickets.find_one({"ticket_id": ticket_id.upper(), "email": email.lower()}, {"_id": 0, "ticket_id": 1, "status": 1, "category": 1, "created_at": 1})
+def support_status(ticket_id: str, email: str):
+    t = db.tickets.find_one({"ticket_id": ticket_id.upper(), "email": email.lower()}, {"_id": 0, "ticket_id": 1, "status": 1, "category": 1, "created_at": 1})
     if not t:
         raise HTTPException(404, "Ticket not found")
     return t
@@ -173,20 +173,20 @@ def _public_member(m: dict) -> dict:
 
 
 @router.get("/me")
-async def me(member: dict = Depends(current_member)):
+def me(member: dict = Depends(current_member)):
     return _public_member(member)
 
 
 @router.put("/me")
-async def update_me(body: ProfileIn, member: dict = Depends(current_member)):
+def update_me(body: ProfileIn, member: dict = Depends(current_member)):
     if body.phone and not valid_phone(body.phone):
         raise HTTPException(400, "Enter a valid 10-digit Indian mobile number.")
-    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"name": body.name, "phone": body.phone}})
+    db.users.update_one({"user_id": member["user_id"]}, {"$set": {"name": body.name, "phone": body.phone}})
     return {"ok": True}
 
 
 @router.put("/me/addresses")
-async def save_addresses(body: list[Address], member: dict = Depends(current_member)):
+def save_addresses(body: list[Address], member: dict = Depends(current_member)):
     out = []
     for a in body[:10]:
         if not valid_pin(a.pincode) or not valid_phone(a.phone):
@@ -194,42 +194,42 @@ async def save_addresses(body: list[Address], member: dict = Depends(current_mem
         out.append({**a.model_dump(), "id": a.id or str(uuid.uuid4())})
     if out and not any(a["is_default"] for a in out):
         out[0]["is_default"] = True
-    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"addresses": out}})
+    db.users.update_one({"user_id": member["user_id"]}, {"$set": {"addresses": out}})
     return out
 
 
 @router.put("/me/cart")
-async def save_cart(body: ListIn, member: dict = Depends(current_member)):
-    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"cart": [i.model_dump() for i in body.items]}})
+def save_cart(body: ListIn, member: dict = Depends(current_member)):
+    db.users.update_one({"user_id": member["user_id"]}, {"$set": {"cart": [i.model_dump() for i in body.items]}})
     return {"ok": True}
 
 
 @router.put("/me/wishlist")
-async def save_wishlist(body: WishlistIn, member: dict = Depends(current_member)):
-    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"wishlist": list(dict.fromkeys(body.product_ids))[:200]}})
+def save_wishlist(body: WishlistIn, member: dict = Depends(current_member)):
+    db.users.update_one({"user_id": member["user_id"]}, {"$set": {"wishlist": list(dict.fromkeys(body.product_ids))[:200]}})
     return {"ok": True}
 
 
 @router.get("/me/reviews")
-async def my_reviews(member: dict = Depends(current_member)):
-    return await db.reviews.find({"user_id": member["user_id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
+def my_reviews(member: dict = Depends(current_member)):
+    return db.reviews.find({"user_id": member["user_id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
 
 
 @router.post("/products/{product_id}/reviews")
-async def add_review(product_id: str, body: ReviewIn, member: dict = Depends(current_member)):
-    p = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "name": 1, "slug": 1})
+def add_review(product_id: str, body: ReviewIn, member: dict = Depends(current_member)):
+    p = db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "name": 1, "slug": 1})
     if not p:
         raise HTTPException(404, "Product not found")
-    bought = await db.orders.find_one({"user_id": member["user_id"], "items.product_id": product_id, "status": "Delivered"})
+    bought = db.orders.find_one({"user_id": member["user_id"], "items.product_id": product_id, "status": "Delivered"})
     if not bought:
         raise HTTPException(403, "Only customers who received this product can review it.")
     review = {"id": str(uuid.uuid4()), "product_id": product_id, "product_name": p["name"], "product_slug": p["slug"],
               "user_id": member["user_id"], "author": member.get("name") or "Customer", "rating": body.rating,
               "title": body.title, "body": body.body, "verified": True, "status": "published", "created_at": now()}
-    await db.reviews.update_one({"product_id": product_id, "user_id": member["user_id"]}, {"$set": review}, upsert=True)
-    agg = await db.reviews.aggregate([{"$match": {"product_id": product_id, "status": "published"}},
+    db.reviews.update_one({"product_id": product_id, "user_id": member["user_id"]}, {"$set": review}, upsert=True)
+    agg = db.reviews.aggregate([{"$match": {"product_id": product_id, "status": "published"}},
                                       {"$group": {"_id": None, "avg": {"$avg": "$rating"}, "n": {"$sum": 1}}}]).to_list(1)
     if agg:
-        await db.products.update_one({"id": product_id}, {"$set": {"rating_avg": round(agg[0]["avg"], 1), "rating_count": agg[0]["n"]}})
+        db.products.update_one({"id": product_id}, {"$set": {"rating_avg": round(agg[0]["avg"], 1), "rating_count": agg[0]["n"]}})
     review.pop("_id", None)
     return review

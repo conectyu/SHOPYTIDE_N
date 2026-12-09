@@ -7,9 +7,10 @@ from functools import lru_cache
 
 import jwt
 import requests
-from fastapi import APIRouter, HTTPException, Request, Response
+import flask
+
+from lib.web import Router as APIRouter, HTTPException, Request, Response
 from requests.adapters import HTTPAdapter
-from starlette.concurrency import run_in_threadpool
 from urllib3.util.retry import Retry
 
 CLERK_FRONTEND_API = "https://frontend-api.clerk.dev"
@@ -63,7 +64,7 @@ def clerk_config():
 
 
 @clerk_router.api_route("/__clerk/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
-async def clerk_proxy(path: str, request: Request):
+def clerk_proxy(path: str, request: Request):
     """Relay Clerk's Frontend API through this app's own domain."""
     if not _is_production():
         raise HTTPException(status_code=404)
@@ -75,25 +76,24 @@ async def clerk_proxy(path: str, request: Request):
     headers["Accept-Encoding"] = "gzip"  # requests cannot decode brotli
 
     try:
-        upstream = await run_in_threadpool(
-            _http.request,
-            request.method,
+        upstream = _http.request(request.method,
             f"{CLERK_FRONTEND_API}/{path}",
-            params=list(request.query_params.multi_items()),
+            params=list(request.query_params.items(multi=True)),
             headers=headers,
-            data=await request.body(),
+            data=request.body(),
             allow_redirects=False,
             timeout=30,
         )
     except requests.RequestException:
         # Clerk's frontend retries a 502; an unhandled error would be a bare 500.
         return Response(status_code=502)
-    response = Response(content=upstream.content, status_code=upstream.status_code)
+    response = flask.Response(upstream.content, status=upstream.status_code)
+    response.headers.clear()
     raw = upstream.raw.headers
     for name in {n.lower() for n in raw.keys()} - _HOP_HEADERS:
         # getlist keeps every Set-Cookie separate; joining them breaks sessions.
         for value in raw.getlist(name):
-            response.raw_headers.append((name.encode(), value.encode()))
+            response.headers.add(name, value)
     return response
 
 
@@ -119,7 +119,7 @@ def verify_session_token(token: str) -> dict:
 
 
 def require_user(request: Request) -> dict:
-    """FastAPI dependency: the signed-in user from `Authorization: Bearer`
+    """Route dependency: the signed-in user from `Authorization: Bearer`
     (frontend getToken()) or Clerk's `__session` cookie; user["user_id"] is stable."""
     if not _secret_key():
         raise HTTPException(status_code=503, detail="Clerk is not configured")
