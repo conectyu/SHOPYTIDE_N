@@ -63,10 +63,7 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
 
     const load = async (attempt = 0) => {
       try {
-        const response = await fetch("/api/clerk/config");
-        if (!response.ok) throw new Error("Unable to load authentication config");
-
-        const cfg = (await response.json()) as ClerkConfig;
+        const cfg = await apiGet<ClerkConfig>("/clerk/config");
 
         if (cancelled) return;
 
