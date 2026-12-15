@@ -1,5 +1,5 @@
 // Typed fetch layer over the FastAPI backend. Base is the relative "/api" prefix.
-const BASE = "/api";
+const BASE = `${import.meta.env.VITE_API_BASE_URL || ""}/api`;
 
 export class ApiError extends Error {
   status: number;
